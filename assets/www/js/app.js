@@ -299,8 +299,10 @@ async function loadModelList(force) {
     if (res.canList) {
       const usable = usableModels();
       const dl = $('geminiModels');
-      dl.innerHTML = '';
-      for (const m of usable) { const o = document.createElement('option'); o.value = m.id; dl.appendChild(o); }
+      if (dl) {
+        dl.innerHTML = '';
+        for (const m of usable) { const o = document.createElement('option'); o.value = m.id; dl.appendChild(o); }
+      }
       const skipped = res.models.length - usable.length;
       const hintText = provider === 'gemini'
         ? `${usable.length} models your key can use for text${skipped ? ` (${skipped} audio/image models hidden)` : ''}. Tap one to set it.`
@@ -309,7 +311,7 @@ async function loadModelList(force) {
       if (hintEl) hintEl.textContent = hintText;
     } else {
       const hintEl = $('modelHint');
-      if (hintEl) hintEl.textContent = 'This provider does not list models. Type the id in the Model field (suggestions appear as you type).';
+      if (hintEl) hintEl.textContent = 'This provider does not list models. Use the Model row to open the list, or set a base URL and try again.';
     }
     renderModelList();
   } catch (e) {
@@ -916,6 +918,8 @@ function applyPrefs() {
   if (gs) gs.value = String(S.prefs.gridSize);
   const ed = $('btnExportDefault');
   if (ed) ed.textContent = `Export as ${String(S.prefs.exportFmt).toUpperCase()}`;
+  const st = $('setStatus');
+  if (st) st.textContent = `Now: units ${unit().label} · grid ${S.prefs.grid ? 'on' : 'off'} at ${S.prefs.gridSize} mm · export ${String(S.prefs.exportFmt).toUpperCase()} · theme ${S.prefs.theme}`;
   if (S.viewer) {
     S.viewer.gridSpacing = Number(S.prefs.gridSize) || 10;
     S.viewer.setGrid(S.prefs.grid);
@@ -962,6 +966,8 @@ function updateAiState() {
   if (stateEl) stateEl.textContent = ready ? `ready · ${mdl}` : 'add a key';
   const chip = $('modelChipName');
   if (chip) chip.textContent = ready ? mdl : 'add your API key';
+  const mtext = $('aiModelText');
+  if (mtext) mtext.textContent = mdl || 'no model yet';
 }
 
 function systemPrompt() {
@@ -1626,6 +1632,10 @@ function wireUI() {
     toast('Local data cleared');
     setTimeout(() => location.reload(), 700);
   });
+  $('aiModelBtn').onclick = () => {
+    if (!$('aiKey').value.trim()) { toast('Add your API key first', 2600); $('aiKey').focus(); return; }
+    openModelPicker();
+  };
   $('btnTestModel').onclick = async () => {
     const mdl = $('aiModel').value.trim() || PROVIDERS[$('aiProvider').value].model;
     toast(`Testing ${mdl}…`, 2200);
@@ -1637,6 +1647,19 @@ function wireUI() {
     }
   };
   $('btnExportDefault').onclick = () => exportAs(S.prefs.exportFmt);
+
+  // Delegated taps as well as the direct handlers above: if anything re-renders a row,
+  // the control still responds on a touch screen.
+  const settingsCard = document.querySelector('.settingscard');
+  if (settingsCard) {
+    settingsCard.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-unit],[data-fmt],[data-theme]');
+      if (!btn || !settingsCard.contains(btn)) return;
+      if (btn.dataset.unit) { S.prefs.units = btn.dataset.unit; savePrefs(); applyPrefs(); renderAll(); toast(`Units: ${unit().label}`); }
+      else if (btn.dataset.fmt) { S.prefs.exportFmt = btn.dataset.fmt; savePrefs(); applyPrefs(); toast(`Default export: ${btn.dataset.fmt.toUpperCase()}`); }
+      else if (btn.dataset.theme) { S.prefs.theme = btn.dataset.theme; savePrefs(); applyPrefs(); }
+    });
+  }
 
   /* one "+" button: photo, camera, model */
   $('btnPlus').onclick = () => {
@@ -1923,6 +1946,12 @@ function startSync() {
   }, 30000);
 }
 
+window.addEventListener('error', (e) => {
+  S.lastError = String((e && e.message) || e);
+  const st = $('setStatus');
+  if (st) st.textContent = 'Last error: ' + S.lastError.slice(0, 120);
+  toast('Something broke: ' + S.lastError.slice(0, 90), 4000);
+});
 window.SCULTA = S;
 window.SCULTA_LIB = LIBRARY;
 window.__scultaReset = () => { S.parts = []; S.selected = null; return rebuild({ fit: true }); };
