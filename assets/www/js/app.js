@@ -302,11 +302,14 @@ async function loadModelList(force) {
       dl.innerHTML = '';
       for (const m of usable) { const o = document.createElement('option'); o.value = m.id; dl.appendChild(o); }
       const skipped = res.models.length - usable.length;
-      $('modelHint').textContent = provider === 'gemini'
-        ? `${usable.length} models your key can use for text${skipped ? ` (${skipped} audio/image models chhode)` : ''}. Tap one to set it.`
+      const hintText = provider === 'gemini'
+        ? `${usable.length} models your key can use for text${skipped ? ` (${skipped} audio/image models hidden)` : ''}. Tap one to set it.`
         : `${usable.length} models your key can use. Tap one to set it.`;
+      const hintEl = $('modelHint');
+      if (hintEl) hintEl.textContent = hintText;
     } else {
-      $('modelHint').textContent = 'This provider does not list models. Type the id in the Model field (suggestions appear as you type).';
+      const hintEl = $('modelHint');
+      if (hintEl) hintEl.textContent = 'This provider does not list models. Type the id in the Model field (suggestions appear as you type).';
     }
     renderModelList();
   } catch (e) {
@@ -316,7 +319,8 @@ async function loadModelList(force) {
     bad.className = 'hint';
     bad.textContent = 'Could not read the model list: ' + String(e.message).slice(0, 160);
     $('modelList').appendChild(bad);
-    $('modelHint').textContent = 'Listing failed. You can still type the model id by hand.';
+    const hintEl = $('modelHint');
+    if (hintEl) hintEl.textContent = 'Listing failed. You can still type the model id by hand.';
   }
 }
 
@@ -953,14 +957,18 @@ function syncProviderUI() {
 }
 function updateAiState() {
   const ready = !!$('aiKey').value.trim();
-  $('aiState').textContent = ready ? `ready · ${$('aiModel').value || PROVIDERS[$('aiProvider').value].model}` : 'add a key';
+  const mdl = $('aiModel').value.trim() || PROVIDERS[$('aiProvider').value].model || '';
+  const stateEl = $('aiState');
+  if (stateEl) stateEl.textContent = ready ? `ready · ${mdl}` : 'add a key';
+  const chip = $('modelChipName');
+  if (chip) chip.textContent = ready ? mdl : 'add your API key';
 }
 
 function systemPrompt() {
   const parts = S.parts.filter((p) => !p.hidden).map((p) => p.name).join(', ') || '(none)';
   return [
     'You are the modeling agent inside Sculta Studio, an Android app that runs the Sculta engine on the phone.',
-    'You build and edit 3D models by writing Sculta-Pipe code. Answer the user in short Hinglish (Roman Hindi) when they write in Hinglish.',
+    'You build and edit 3D models by writing Sculta-Pipe code. Always answer in English, in one or two short sentences, even if the user writes in another language.',
     'Reply ONLY with JSON: {"reply": "<one or two short sentences>", "code": "<complete script>"}',
     '',
     'ENGINE REFERENCE:',
@@ -1030,7 +1038,7 @@ async function takePhoto(file) {
   try {
     S.ai.pending = await readPhoto(file);
     showAttach();
-    toast('Photo ready — Send dabao', 2600);
+    toast('Photo attached — tap Send', 2600);
   } catch (e) {
     toast(String(e.message || e), 3000);
   }
@@ -1059,7 +1067,7 @@ function renderChat() {
     if (m.action && m.action.kind === 'retry-model' && m.action.model) {
       const b = document.createElement('button');
       b.className = 'msgact';
-      b.textContent = `${m.action.model} par switch karke dobara try karo`;
+      b.textContent = `Switch to ${m.action.model} and retry`;
       b.onclick = () => {
         S.ai.model = m.action.model;
         $('aiModel').value = m.action.model;
@@ -1077,13 +1085,13 @@ let agentBusy = false;
 async function sendToAgent(text) {
   if (agentBusy) return;
   saveSettings();
-  if (!S.ai.key) { toast('Add an API key in Settings'); openSettings(); return; }
+  if (!S.ai.key) { toast('Add your API key in Settings'); openSettings(); return; }
   agentBusy = true;
   $('btnSend').disabled = true;
   const shot = S.ai.pending;
   S.ai.pending = null;
   showAttach();
-  const words = String(text || '').trim() || (shot ? 'Is photo se model banao' : '');
+  const words = String(text || '').trim() || (shot ? 'Build a model from this photo' : '');
   chatPush('user', words, null, shot ? { img: shot.dataUrl, images: [{ mime: shot.mime, data: shot.data }] } : null);
   $('aiInput').value = '';
   busy(true, 'AI is thinking…');
@@ -1104,7 +1112,7 @@ async function sendToAgent(text) {
         $('aiModel').value = res.model;
         saveSettings();
         updateAiState();
-        chatPush('system', `Model "${res.retiredFrom}" band ho gaya tha, ab "${res.model}" chal raha hai.`);
+        chatPush('system', `"${res.retiredFrom}" was retired by the provider, so I switched to "${res.model}".`);
       }
       const reply = res.text;
       let data;
@@ -1137,14 +1145,14 @@ async function sendToAgent(text) {
     if (attempt >= 3 && lastErr) toast('AI could not produce a valid model');
   } catch (err) {
     if (err && err.code === 'BUSY') {
-      chatPush('system', `"${err.model || $('aiModel').value.trim()}" abhi busy hai (server 503). Thodi der baad dobara try karo — ya neeche button se turant retry.`, { kind: 'retry-model', model: err.model || $('aiModel').value.trim(), text: words });
-      toast('Model busy hai', 2600);
+      chatPush('system', `"${err.model || $('aiModel').value.trim()}" is busy right now (server 503). Try again in a moment, or tap the button below to retry now.`, { kind: 'retry-model', model: err.model || $('aiModel').value.trim(), text: words });
+      toast('Model is busy', 2600);
     } else if (err && err.code === 'VISION') {
       const badModel = err.model || $('aiModel').value.trim();
       const alt = nextWorkingModel(badModel);
       chatPush('system', alt
-        ? `"${badModel}" photo nahi dekh sakta — sirf text samajhta hai. "${alt}" photo dekh sakta hai. Neeche button dabao, wahi photo dobara chali jayegi.`
-        : `"${badModel}" photo nahi dekh sakta. Settings se koi Gemini model chuno, wahi photo samajh sakta hai.`,
+        ? `"${badModel}" cannot read photos, it only handles text. "${alt}" can read them. Tap the button below to switch and send the same photo again.`
+        : `"${badModel}" cannot read photos. Pick a Gemini model in Settings and it will understand the image.`,
         alt ? { kind: 'retry-model', model: alt, text: words } : null);
       toast('Photo ke liye dusra model chahiye', 3000);
     } else if (err && err.code === 'MODALITY') {
@@ -1153,11 +1161,11 @@ async function sendToAgent(text) {
       saveSettings();
       const alt = nextWorkingModel(badModel);
       if (alt) {
-        chatPush('system', `"${badModel}" sirf audio deta hai, text nahi — isliye 400 error aaya. "${alt}" text bana sakta hai. Neeche button dabao, model switch hoke wahi request dobara chali jayegi.`, { kind: 'retry-model', model: alt, text: words });
+        chatPush('system', `"${badModel}" only produces audio, not text, which is why the request failed. "${alt}" can build models. Tap the button below to switch and send the same request again.`, { kind: 'retry-model', model: alt, text: words });
       } else {
-        chatPush('system', `"${badModel}" text output nahi deta. Settings me "Choose model" se koi dusra model chuno — list me ab sirf text wale models dikhte hain.`);
+        chatPush('system', `"${badModel}" cannot return text. Pick another model in Settings — the list only shows models that can build.`);
       }
-      toast('Model badalna padega', 3000);
+      toast('This model cannot do it — pick another', 3000);
     } else {
       chatPush('system', 'Error: ' + err.message);
     }
@@ -1613,9 +1621,9 @@ function wireUI() {
   for (const b of document.querySelectorAll('#themeSeg button')) {
     b.onclick = () => { S.prefs.theme = b.dataset.theme; savePrefs(); applyPrefs(); };
   }
-  $('btnClearData').onclick = () => askConfirm('Sab data mita dein?', 'Projects, chat, API key aur settings sab delete ho jayenge. Ye wapas nahi aayega.', () => {
+  $('btnClearData').onclick = () => askConfirm('Delete all local data?', 'Projects, chat, API key and settings will all be deleted. This cannot be undone.', () => {
     try { localStorage.clear(); } catch (_) {}
-    toast('Sab data mit gaya');
+    toast('Local data cleared');
     setTimeout(() => location.reload(), 700);
   });
   $('btnTestModel').onclick = async () => {
@@ -1623,16 +1631,27 @@ function wireUI() {
     toast(`Testing ${mdl}…`, 2200);
     try {
       const r = await chatComplete({ provider: $('aiProvider').value, key: $('aiKey').value.trim(), model: mdl, base: $('aiBase').value.trim(), system: 'Reply with the single word OK.', messages: [{ role: 'user', content: 'ping' }] });
-      toast(`Chal raha hai: ${r.model}`, 3000);
+      toast(`Working: ${r.model}`, 3000);
     } catch (e) {
       toast(String(e.message || e).slice(0, 140), 5000);
     }
   };
   $('btnExportDefault').onclick = () => exportAs(S.prefs.exportFmt);
 
-  /* photo in chat */
-  $('btnPhoto').onclick = () => $('aiPhotoInput').click();
-  $('btnCamera').onclick = () => $('aiCameraInput').click();
+  /* one "+" button: photo, camera, model */
+  $('btnPlus').onclick = () => {
+    $('sheetModelName').textContent = $('aiModel').value.trim() || 'choose a model';
+    $('plusSheet').hidden = false;
+  };
+  $('sheetCancel').onclick = () => { $('plusSheet').hidden = true; };
+  $('plusSheet').onclick = (e) => { if (e.target === $('plusSheet')) $('plusSheet').hidden = true; };
+  $('sheetPhoto').onclick = () => { $('plusSheet').hidden = true; $('aiPhotoInput').click(); };
+  $('sheetCamera').onclick = () => { $('plusSheet').hidden = true; $('aiCameraInput').click(); };
+  $('sheetModel').onclick = () => { $('plusSheet').hidden = true; openModelPicker(); };
+  $('btnModelChip').onclick = () => {
+    if (!$('aiKey').value.trim()) { toast('Add your API key in Settings first', 3000); openSettings(); return; }
+    openModelPicker();
+  };
   $('aiPhotoInput').onchange = (e) => { takePhoto(e.target.files[0]); e.target.value = ''; };
   $('aiCameraInput').onchange = (e) => { takePhoto(e.target.files[0]); e.target.value = ''; };
   $('attachRemove').onclick = () => { S.ai.pending = null; showAttach(); };
@@ -1644,14 +1663,6 @@ function wireUI() {
   $('aiInput').addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); $('btnSend').click(); }
   });
-  const promptWrap = $('aiPrompts');
-  for (const p of ['Phone stand', 'Rounded box', 'Hex nut', 'Small vase', 'Robot head']) {
-    const b = document.createElement('button');
-    b.className = 'snip';
-    b.textContent = p;
-    b.onclick = () => sendToAgent(p === 'Robot head' ? 'Ek chhota robot head banao, rounded, with two eyes' : `Make a ${p.toLowerCase()} in millimetres`);
-    promptWrap.appendChild(b);
-  }
 
   document.querySelectorAll('#sampleGrid [data-sample]').forEach((b) => {
     b.onclick = () => openSample(b.dataset.sample, b.dataset.label || b.textContent.trim());
@@ -1896,7 +1907,7 @@ async function pullNow({ silent = false } = {}) {
     applyScript(String(data.code));
     S.sync.rev = Number(data.rev) || 0;
     saveSync();
-    await rebuild({ fit: true, label: 'Naya model aa raha hai…' });
+    await rebuild({ fit: true, label: 'Building…' });
     toast(data.note ? `Naya model aaya: ${data.note}` : `Naya model aaya (rev ${data.rev})`, 3200);
   } catch (e) {
     if (!silent) toast('Sync failed: ' + String(e.message || e).slice(0, 120), 3200);

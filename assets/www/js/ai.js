@@ -172,10 +172,10 @@ export async function chatComplete({ provider, key, model, base, system, message
       const kind = modelErrorKind(err.message);
       if (kind === 'modality') {
         // A different alias cannot fix this; only another model can, and the UI offers one.
-        throw codedError(`${mdl} text output nahi deta.`, 'MODALITY', mdl);
+        throw codedError(`${mdl} cannot return text.`, 'MODALITY', mdl);
       }
-      if (kind === 'vision') throw codedError(`${mdl} photo nahi dekh sakta.`, 'VISION', mdl);
-      if (kind === 'busy') throw codedError(`${mdl} abhi busy hai.`, 'BUSY', mdl);
+      if (kind === 'vision') throw codedError(`${mdl} cannot read photos.`, 'VISION', mdl);
+      if (kind === 'busy') throw codedError(`${mdl} is busy.`, 'BUSY', mdl);
       if (!looksRetired(err.message)) throw err;
       let lastErr = err;
       for (const alt of GEMINI_ALIASES) {
