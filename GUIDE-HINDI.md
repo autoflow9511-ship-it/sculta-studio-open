@@ -118,8 +118,8 @@ App kisi ek company se bandha nahi hai. Jo API key doge, usi se chalega.
 1. Browser mein `aistudio.google.com` kholo, apne Google account se login.
 2. **Get API key** → **Create API key**.
 3. Key copy karo.
-4. App mein **AI** tab → Provider: **Google Gemini** → API key paste karo.
-5. Model: `gemini-2.5-flash` (default). Save khud ho jaata hai.
+4. App mein **Settings** (gear) → Provider: **Google Gemini** → API key paste karo.
+5. **Settings** (gear) me Model: `gemini-flash-lite-latest` (default) — ya **Choose model** se list se chuno. Save khud ho jaata hai.
 
 Gemini ka free tier limited hai (roz kuch requests free). Limit khatam ho to paid key lagti hai —
 paise tab lagenge jab tum khud paid key daaloge. Main tumhari marzi ke bina koi paisa nahi lagwaunga.
@@ -138,7 +138,27 @@ paise tab lagenge jab tum khud paid key daaloge. Main tumhari marzi ke bina koi 
 ### 6.4 Koi bhi local/other model
 - Provider: **Custom**, Base URL apne server ka (jaise `http://192.168.1.5:11434/v1`), model ka naam.
 
-### 6.5 Kaise use karein
+### 6.5 Settings me kya kya hai (naya)
+Upar header me **gear** (⚙) dabao, ya **Files** tab me **Settings** button. Wahan se:
+- **AI model**: Provider, API key, Model, aur **Choose model** — is list me ab sirf wahi models
+  aate hain jo text se 3D model bana sakte hain (audio/TTS, image aur embedding models hata diye
+  hain). **Test** button se ek chhoti request bhej kar dekh sakte ho ki model chal raha hai.
+- **Units**: mm / cm / inch — sirf dikhane ke liye badalta hai, engine andar mm me hi kaam karta hai.
+- **Grid**: on/off aur ek square ka size (1 cm, 2.5 cm, 5 cm, 10 cm).
+- **Default export**: Files tab ke upar ek button usi format me export karega.
+- **Theme**: Dark ya Light.
+- **Clear local data**: projects, chat, key aur settings sab mit jaate hain — confirm ke baad.
+
+### 6.6 Photo se model banao (naya)
+AI tab me **Photo bhejo** (gallery) ya **Camera se photo** dabao. Photo chhoti karke (1024 px)
+message ke saath model ko jaati hai — photo sirf tumhare phone aur us model ke beech rehti hai.
+Likh do: "Is photo jaisa object banao" → **Send**. Photo bubble me thumbnail ke roop me dikhti hai,
+✕ se hata sakte ho.
+
+Agar chuna hua model photo nahi dekh sakta, app saaf Hinglish me bata deti hai aur agla aisa model
+ek tap me offer karti hai — raw error nahi aata.
+
+### 6.7 Kaise use karein
 - Neeche likho: "Ek chhota robot head banao, rounded, do eyes ke saath" — **Send**.
 - AI Sculta code likhta hai, app usko chalata hai, model screen par aa jaata hai.
 - Agar engine error deta hai, app wahi error AI ko wapas bhejti hai aur AI sudhaar ke dobara try karta hai

@@ -43,6 +43,24 @@ node in the GLB export).
 |---|---|---|---|
 | ![model](docs/shot-model.png) | ![edit](docs/shot-edit.png) | ![ai](docs/shot-ai.png) | ![files](docs/shot-files.png) |
 
+## Settings and photos in chat
+
+A gear in the header (and a Settings button in the Files tab) opens the settings sheet: AI provider,
+API key, model and the model picker, units (mm/cm/inch, display only), grid on/off and cell size,
+default export format, dark/light theme, and Clear local data behind a confirm dialog.
+
+The AI tab takes a photo: **Photo bhejo** (gallery) or **Camera se photo**. The picture is scaled to
+1024 px on the phone, shown as a thumbnail in the message bubble, and sent inline with the request
+(Gemini `inline_data`, OpenAI-compatible `image_url`). Nothing is uploaded anywhere except the model
+call itself.
+
+The model picker only lists models that can return text, because that is what this app needs. Gemini's
+model list does not report output modality, so ids for audio/TTS, image, music, embedding and the
+agent-only APIs (Interactions, robotics, computer-use, deep research) are filtered out by name, and
+every request asks for `responseModalities: ["TEXT"]` so a mismatch fails with a clear reason. If a
+model still refuses text or cannot see a photo, the chat says so in Hinglish and offers the next
+working model in one tap.
+
 ## Build
 
 Requirements: Linux, JDK 17, Android build-tools 34 and platform 35 (command line tools are
@@ -115,27 +133,3 @@ local network and stops when the app is closed.
 ## Licence
 
 GPL-3.0-or-later. Third-party: Sculta (GPL-3.0), three.js (MIT), AndroidX-free plain WebView code.
-
-## Licence, and what GPL-3.0 means here
-
-The Sculta engine this app is built on is GPL-3.0. The app links that engine, so the app as a
-whole is GPL-3.0 as well: anyone may use, study, change and share it, and anyone who distributes
-a modified version must publish its source under the same licence. That is exactly why this
-repository is public - it is the source that goes with the app.
-
-If you build and hand out your own modified APK, keep it under GPL-3.0 and keep the source
-available. The `LICENSE` file is the full GPL-3.0 text.
-
-## Secrets: there are none in this repository
-
-- No API keys. The AI panel asks for your own key at runtime and stores it on the phone.
-- No relay tokens. `relay/` reads `READ_TOKEN` / `WRITE_TOKEN` from the environment; the values in
-  the comments are placeholders, not real tokens.
-- No signing keystore and no keystore password. `build.sh` creates a fresh key outside the repo
-  (in `../sculta-keys/`) and keeps its password there, both ignored by git. A rebuild therefore
-  produces an APK signed with a different key than the released one, which is normal for a
-  source release; Android will refuse to install it over the released app unless you uninstall
-  that first.
-- No `.env` files, no personal contact details, no local machine paths.
-
-If you fork this, keep it that way: put your own keys in the environment, never in the tree.
