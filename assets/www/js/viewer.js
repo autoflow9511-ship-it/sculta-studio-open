@@ -160,8 +160,8 @@ export class Viewer {
     this.controls.update();
 
     // grid + ground sit under the model
-    const gridSize = Math.max(radius * 4.0, radius * 3.0);
-    this.grid.scale.setScalar(gridSize / 400);
+    const spacing = this.gridSpacing || 10;
+    this.grid.scale.setScalar(spacing / 10);
     this.grid.position.y = box.min.y - Math.max(radius * 0.002, 0.02);
     this.ground.position.y = this.grid.position.y;
 
@@ -190,5 +190,11 @@ export class Viewer {
   setGrid(on) {
     this.grid.visible = !!on;
     this.ground.visible = !!on;
+  }
+
+  // One grid square = this many millimetres.
+  setGridSpacing(mm) {
+    this.gridSpacing = Number(mm) || 10;
+    this.fit();
   }
 }

@@ -33,6 +33,40 @@ async function post(url, body, headers, timeoutMs = 120000) {
 // Google retires model ids for new keys without notice; these aliases always point at a live model.
 export const GEMINI_ALIASES = ['gemini-flash-lite-latest', 'gemini-flash-latest'];
 
+// The model list reports no output modality, so text-only capability has to come from the id.
+// Anything audio (tts, transcribe, live), image (image, imagen, nano-banana), music (lyria),
+// embeddings, and the agent/robot APIs that never answer a plain generateContent text call is
+// dropped, because picking one only produces a 400 the user cannot act on.
+const NON_TEXT_ID = /(?:^|[-_.])(tts|transcribe|image|imagen|nano-banana|lyria|embedding|aqa|veo|robotics|computer-use|deep-research|antigravity|live|native-audio|omni)(?:[-_.]|$)/i;
+
+export function isTextModel(id) {
+  const clean = String(id || '').replace(/^models\//, '').trim();
+  return !!clean && !NON_TEXT_ID.test(clean);
+}
+
+// Sort out what went wrong, because each kind needs a different fix on screen.
+export function modelErrorKind(message) {
+  const s = String(message || '');
+  if (/image input|does not support image|image is not supported|supports only text|only supports text/i.test(s)) return 'vision';
+  if (/response modalities|responseModalities|only supports the interactions api|only supports interactions/i.test(s)) return 'modality';
+  if (/no longer available|NOT_FOUND|is not found|does not exist/i.test(s)) return 'retired';
+  if (/high demand|overloaded|UNAVAILABLE|\b503\b|try again later/i.test(s)) return 'busy';
+  if (/quota|RESOURCE_EXHAUSTED|\b429\b/i.test(s)) return 'quota';
+  return 'other';
+}
+
+// Gemini and Gemma chat models take images; the audio and agent ids never reach the picker.
+export function supportsVision(id) {
+  return /^(gemini|gemma)[-_]/i.test(String(id || '').replace(/^models\//, ''));
+}
+
+function codedError(message, code, model) {
+  const e = new Error(message);
+  e.code = code;
+  if (model) e.model = String(model).replace(/^models\//, '');
+  return e;
+}
+
 // One call the UI can use for every provider: returns {models:[{id,label,note}], canList}
 export async function listModels({ provider, key, base }) {
   if (!key) throw new Error('Add an API key first.');
@@ -43,6 +77,7 @@ export async function listModels({ provider, key, base }) {
     const data = JSON.parse(text);
     const models = (data.models || [])
       .filter((m) => (m.supportedGenerationMethods || []).includes('generateContent'))
+      .filter((m) => isTextModel(m.name))
       .map((m) => ({
         id: String(m.name || '').replace(/^models\//, ''),
         label: m.displayName || String(m.name || '').replace(/^models\//, ''),
@@ -86,6 +121,7 @@ export async function listGeminiModels(key) {
   const data = JSON.parse(text);
   return (data.models || [])
     .filter((m) => (m.supportedGenerationMethods || []).includes('generateContent'))
+    .filter((m) => isTextModel(m.name))
     .map((m) => String(m.name || '').replace(/^models\//, ''))
     .filter(Boolean);
 }
@@ -93,14 +129,21 @@ export async function listGeminiModels(key) {
 async function geminiOnce({ key, mdl, system, messages, temperature }) {
   const clean = String(mdl).replace(/^models\//, '').trim();
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(clean)}:generateContent?key=${encodeURIComponent(key)}`;
-  const contents = messages.map((m) => ({
-    role: m.role === 'assistant' ? 'model' : 'user',
-    parts: [{ text: m.content }]
-  }));
+  const contents = messages.map((m) => {
+    const parts = [];
+    const text = String(m.content || '');
+    if (text) parts.push({ text });
+    // Photos ride along in the same turn as the words, as inline bytes. Nothing is uploaded anywhere else.
+    for (const img of (m.images || [])) parts.push({ inline_data: { mime_type: img.mime || 'image/jpeg', data: img.data } });
+    if (!parts.length) parts.push({ text: ' ' });
+    return { role: m.role === 'assistant' ? 'model' : 'user', parts };
+  });
   const data = await post(url, {
     systemInstruction: { parts: [{ text: system }] },
     contents,
-    generationConfig: { temperature, maxOutputTokens: 8192, responseMimeType: 'application/json' }
+    // Ask for text explicitly. Without this a TTS model answers in audio and the reply looks empty,
+    // with it the API says plainly that the model cannot do TEXT and the UI can offer another one.
+    generationConfig: { temperature, maxOutputTokens: 8192, responseMimeType: 'application/json', responseModalities: ['TEXT'] }
   }, {});
   const cand = data.candidates && data.candidates[0];
   const parts = (cand && cand.content && cand.content.parts) || [];
@@ -126,6 +169,13 @@ export async function chatComplete({ provider, key, model, base, system, message
       const text = await geminiOnce({ key, mdl, system, messages, temperature });
       return { text, model: mdl.replace(/^models\//, ''), provider: 'gemini', ms: Date.now() - t0 };
     } catch (err) {
+      const kind = modelErrorKind(err.message);
+      if (kind === 'modality') {
+        // A different alias cannot fix this; only another model can, and the UI offers one.
+        throw codedError(`${mdl} text output nahi deta.`, 'MODALITY', mdl);
+      }
+      if (kind === 'vision') throw codedError(`${mdl} photo nahi dekh sakta.`, 'VISION', mdl);
+      if (kind === 'busy') throw codedError(`${mdl} abhi busy hai.`, 'BUSY', mdl);
       if (!looksRetired(err.message)) throw err;
       let lastErr = err;
       for (const alt of GEMINI_ALIASES) {
@@ -145,7 +195,17 @@ export async function chatComplete({ provider, key, model, base, system, message
   const body = {
     model: mdl,
     temperature,
-    messages: [{ role: 'system', content: system }, ...messages.map((m) => ({ role: m.role === 'assistant' ? 'assistant' : 'user', content: m.content }))]
+    messages: [{ role: 'system', content: system }, ...messages.map((m) => {
+      const imgs = m.images || [];
+      if (!imgs.length) return { role: m.role === 'assistant' ? 'assistant' : 'user', content: m.content };
+      return {
+        role: m.role === 'assistant' ? 'assistant' : 'user',
+        content: [
+          { type: 'text', text: String(m.content || 'Look at this photo and build what you see.') },
+          ...imgs.map((i) => ({ type: 'image_url', image_url: { url: `data:${i.mime || 'image/jpeg'};base64,${i.data}` } }))
+        ]
+      };
+    })]
   };
   if (provider === 'openrouter' || provider === 'custom') body.response_format = { type: 'json_object' };
   const data = await post(url, body, { Authorization: `Bearer ${key}` });

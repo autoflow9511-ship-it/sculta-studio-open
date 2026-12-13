@@ -1,7 +1,7 @@
 // Sculta Studio app: wires the engine, the viewer and the phone UI together.
 import { Engine } from './engine.js';
 import { Viewer } from './viewer.js';
-import { chatComplete, extractJson, listGeminiModels, listModels, PROVIDERS } from './ai.js';
+import { chatComplete, extractJson, GEMINI_ALIASES, listGeminiModels, listModels, PROVIDERS } from './ai.js';
 import {
   PALETTE, SHAPES, TOOLS, makePart, partCode, scriptFor, parseScript, describePart, toolCode
 } from './model.js';
@@ -9,6 +9,7 @@ import { LIBRARY, LIB_CATS } from './library.js';
 
 const $ = (id) => document.getElementById(id);
 const LS_SETTINGS = 'sculta.settings.v1';
+const LS_PREFS = 'sculta.prefs.v1';
 const LS_AUTOSAVE = 'sculta.autosave.v1';
 const LS_PROJECTS = 'sculta.projects.v1';
 
@@ -21,7 +22,8 @@ const S = {
   engine: null,
   viewer: null,
   obs: null,
-  ai: { provider: 'gemini', key: '', model: '', base: '', messages: [] },
+  ai: { provider: 'gemini', key: '', model: '', base: '', messages: [], bad: [], pending: null },
+  prefs: { units: 'mm', grid: true, gridSize: 10, exportFmt: 'glb', theme: 'dark' },
   busyCount: 0,
   tool: { kind: 'cyl', params: null, pos: [0, 0, 0] },
   sync: { url: '', token: '', device: '', rev: 0, timer: null, inflight: false },
@@ -131,7 +133,7 @@ async function rebuild(opts = {}) {
     }, { v: 0, f: 0, tris: 0, wt: true });
     const n = Object.keys(res.obs.parts || {}).length;
     $('statsChip').textContent = `${n} part${n === 1 ? '' : 's'} · ${totals.tris.toLocaleString()} tris · ${totals.wt ? 'watertight' : 'not watertight'}`;
-    $('subline').textContent = `${n} part${n === 1 ? '' : 's'} · millimetres · on-device`;
+    $('subline').textContent = `${n} part${n === 1 ? '' : 's'} · ${unit().name} · on-device`;
     autosave();
     renderAll();
   } catch (err) {
@@ -262,6 +264,24 @@ function openModelPicker() {
   else renderModelList();
 }
 
+// Text-capable models the picker can offer right now: provider list minus anything that already
+// came back saying it cannot produce text.
+function usableModels() {
+  return (modelCache.models || []).filter((m) => !S.ai.bad.includes(m.id));
+}
+
+// The next model worth trying after one refused text output.
+function nextWorkingModel(badId) {
+  const usable = usableModels().filter((m) => m.id !== badId);
+  for (const alias of GEMINI_ALIASES) {
+    if (alias === badId) continue;
+    if (usable.some((m) => m.id === alias)) return alias;
+  }
+  if (usable.length) return usable[0].id;
+  for (const alias of GEMINI_ALIASES) if (alias !== badId) return alias;
+  return '';
+}
+
 async function loadModelList(force) {
   const key = $('aiKey').value.trim();
   if (!key) { toast('Add an API key first'); return; }
@@ -277,10 +297,14 @@ async function loadModelList(force) {
     const res = await listModels({ provider, key, base });
     modelCache = { sig, models: res.models, canList: res.canList };
     if (res.canList) {
+      const usable = usableModels();
       const dl = $('geminiModels');
       dl.innerHTML = '';
-      for (const m of res.models) { const o = document.createElement('option'); o.value = m.id; dl.appendChild(o); }
-      $('modelHint').textContent = `${res.models.length} models your key can use. Tap one to set it.`;
+      for (const m of usable) { const o = document.createElement('option'); o.value = m.id; dl.appendChild(o); }
+      const skipped = res.models.length - usable.length;
+      $('modelHint').textContent = provider === 'gemini'
+        ? `${usable.length} models your key can use for text${skipped ? ` (${skipped} audio/image models chhode)` : ''}. Tap one to set it.`
+        : `${usable.length} models your key can use. Tap one to set it.`;
     } else {
       $('modelHint').textContent = 'This provider does not list models. Type the id in the Model field (suggestions appear as you type).';
     }
@@ -302,7 +326,7 @@ function renderModelList() {
   const q = $('modelSearch').value.trim().toLowerCase();
   const cur = $('aiModel').value.trim().replace(/^models\//, '');
   box.innerHTML = '';
-  const rows = modelCache.models.filter((m) => !q || m.id.toLowerCase().includes(q) || (m.label || '').toLowerCase().includes(q) || (m.note || '').toLowerCase().includes(q));
+  const rows = usableModels().filter((m) => !q || m.id.toLowerCase().includes(q) || (m.label || '').toLowerCase().includes(q) || (m.note || '').toLowerCase().includes(q));
   if (!rows.length) {
     const d = document.createElement('div');
     d.className = 'hint';
@@ -781,7 +805,7 @@ function runInspect() {
     const lines = [String(res.obs.text || '').trim()];
     const parts = res.obs.parts || {};
     for (const [name, p] of Object.entries(parts)) {
-      lines.push(`${name}: ${p.verts} verts · ${p.faces} faces · ${p.watertight ? 'watertight' : 'NOT watertight'} · non-manifold edges ${p.non_manifold_edges} · volume ${Math.round(p.volume).toLocaleString()} mm³`);
+      lines.push(`${name}: ${p.verts} verts · ${p.faces} faces · ${p.watertight ? 'watertight' : 'NOT watertight'} · non-manifold edges ${p.non_manifold_edges} · volume ${fmtVol(p.volume)}`);
     }
     $('inspectBox').textContent = lines.join('\n');
     toast('Model checked');
@@ -826,6 +850,10 @@ function loadSettings() {
     const s = JSON.parse(localStorage.getItem(LS_SETTINGS) || '{}');
     Object.assign(S.ai, s);
   } catch (_) {}
+  if (!Array.isArray(S.ai.bad)) S.ai.bad = [];
+  if (!Array.isArray(S.ai.messages)) S.ai.messages = [];
+  // A model that already answered "no text output" should never sit in the field again.
+  if (S.ai.model && S.ai.bad.includes(S.ai.model)) S.ai.model = '';
   $('aiProvider').value = S.ai.provider || 'gemini';
   $('aiKey').value = S.ai.key || '';
   $('aiModel').value = S.ai.model || '';
@@ -837,7 +865,79 @@ function saveSettings() {
   S.ai.key = $('aiKey').value.trim();
   S.ai.model = $('aiModel').value.trim();
   S.ai.base = $('aiBase').value.trim();
-  localStorage.setItem(LS_SETTINGS, JSON.stringify(S.ai));
+  // Photos are big; keep them for the session, never in localStorage.
+  const lean = { ...S.ai, pending: null, messages: (S.ai.messages || []).map((m) => ({ role: m.role, content: m.content, hidden: m.hidden, action: m.action })) };
+  try { localStorage.setItem(LS_SETTINGS, JSON.stringify(lean)); } catch (_) {}
+}
+
+/* ---------------- preferences: units, grid, export, theme ---------------- */
+const UNITS = {
+  mm: { f: 1, label: 'mm', name: 'millimetres' },
+  cm: { f: 0.1, label: 'cm', name: 'centimetres' },
+  in: { f: 1 / 25.4, label: 'in', name: 'inches' }
+};
+function unit() { return UNITS[S.prefs.units] || UNITS.mm; }
+function fmtLen(mm) {
+  const v = Number(mm) * unit().f;
+  const s = Math.abs(v) >= 10 ? Math.round(v).toLocaleString() : v.toFixed(1);
+  return `${s} ${unit().label}`;
+}
+function fmtVol(mm3) {
+  const v = Number(mm3) * Math.pow(unit().f, 3);
+  const s = Math.abs(v) >= 10 ? Math.round(v).toLocaleString() : v.toFixed(2);
+  return `${s} ${unit().label}³`;
+}
+function loadPrefs() {
+  try {
+    const p = JSON.parse(localStorage.getItem(LS_PREFS) || '{}');
+    Object.assign(S.prefs, p);
+  } catch (_) {}
+}
+function savePrefs() {
+  try { localStorage.setItem(LS_PREFS, JSON.stringify(S.prefs)); } catch (_) {}
+}
+function applyPrefs() {
+  document.body.dataset.theme = S.prefs.theme === 'light' ? 'light' : 'dark';
+  const u = $('unitHint');
+  if (u) u.textContent = unit().label;
+  const seg = $('unitSeg');
+  if (seg) for (const b of seg.querySelectorAll('button')) b.classList.toggle('on', b.dataset.unit === S.prefs.units);
+  const fmt = $('fmtSeg');
+  if (fmt) for (const b of fmt.querySelectorAll('button')) b.classList.toggle('on', b.dataset.fmt === S.prefs.exportFmt);
+  const th = $('themeSeg');
+  if (th) for (const b of th.querySelectorAll('button')) b.classList.toggle('on', b.dataset.theme === S.prefs.theme);
+  const gb = $('btnGridToggle');
+  if (gb) gb.textContent = `Grid: ${S.prefs.grid ? 'on' : 'off'}`;
+  const gs = $('gridSize');
+  if (gs) gs.value = String(S.prefs.gridSize);
+  const ed = $('btnExportDefault');
+  if (ed) ed.textContent = `Export as ${String(S.prefs.exportFmt).toUpperCase()}`;
+  if (S.viewer) {
+    S.viewer.gridSpacing = Number(S.prefs.gridSize) || 10;
+    S.viewer.setGrid(S.prefs.grid);
+  }
+  const sub = $('subline');
+  if (sub) {
+    const n = S.parts.length;
+    sub.textContent = `${n} part${n === 1 ? '' : 's'} · ${unit().name} · on-device`;
+  }
+  const bg = $('btnGrid');
+  if (bg) bg.classList.toggle('on', !!S.prefs.grid);
+}
+
+/* ---------------- settings panel ---------------- */
+function openSettings() {
+  $('settingsModal').hidden = false;
+  applyPrefs();
+}
+function closeSettings() { $('settingsModal').hidden = true; }
+
+function askConfirm(title, body, onYes) {
+  $('confirmTitle').textContent = title;
+  $('confirmBody').textContent = body;
+  $('confirmModal').hidden = false;
+  $('confirmYes').onclick = () => { $('confirmModal').hidden = true; onYes(); };
+  $('confirmNo').onclick = () => { $('confirmModal').hidden = true; };
 }
 function syncProviderUI() {
   const p = $('aiProvider').value;
@@ -883,9 +983,57 @@ function systemPrompt() {
   ].join('\n');
 }
 
-function chatPush(role, text) {
-  S.ai.messages.push({ role, content: text });
+function chatPush(role, text, action, extra) {
+  const msg = { role, content: text };
+  if (action) msg.action = action;
+  if (extra) Object.assign(msg, extra);
+  S.ai.messages.push(msg);
   renderChat();
+}
+
+/* ---- photo in chat: picked or shot on the phone, kept on the phone ---- */
+function readPhoto(file) {
+  return new Promise((resolve, reject) => {
+    if (!file) return reject(new Error('no file'));
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('could not read that photo'));
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = () => reject(new Error('that file is not a photo'));
+      img.onload = () => {
+        // Shrink to something a phone can send over a free key: 1024 px on the long side.
+        const max = 1024;
+        const scale = Math.min(1, max / Math.max(img.width, img.height));
+        const cv = document.createElement('canvas');
+        cv.width = Math.max(1, Math.round(img.width * scale));
+        cv.height = Math.max(1, Math.round(img.height * scale));
+        cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height);
+        const dataUrl = cv.toDataURL('image/jpeg', 0.86);
+        resolve({ dataUrl, mime: 'image/jpeg', data: dataUrl.split(',')[1], name: file.name || 'photo.jpg', w: cv.width, h: cv.height });
+      };
+      img.src = String(reader.result);
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+function showAttach() {
+  const p = S.ai.pending;
+  $('attachRow').hidden = !p;
+  if (!p) return;
+  $('attachThumb').src = p.dataUrl;
+  $('attachName').textContent = `${p.name} · ${p.w}×${p.h}`;
+}
+
+async function takePhoto(file) {
+  if (!file) return;
+  try {
+    S.ai.pending = await readPhoto(file);
+    showAttach();
+    toast('Photo ready — Send dabao', 2600);
+  } catch (e) {
+    toast(String(e.message || e), 3000);
+  }
 }
 function renderChat() {
   const log = $('chatLog');
@@ -901,7 +1049,26 @@ function renderChat() {
     const d = document.createElement('div');
     d.className = 'msg ' + (m.role === 'assistant' ? 'bot' : m.role === 'system' ? 'sys' : 'user');
     d.textContent = m.display != null ? m.display : m.content;
+    if (m.img) {
+      const im = document.createElement('img');
+      im.className = 'msgimg';
+      im.src = m.img;
+      d.appendChild(im);
+    }
     log.appendChild(d);
+    if (m.action && m.action.kind === 'retry-model' && m.action.model) {
+      const b = document.createElement('button');
+      b.className = 'msgact';
+      b.textContent = `${m.action.model} par switch karke dobara try karo`;
+      b.onclick = () => {
+        S.ai.model = m.action.model;
+        $('aiModel').value = m.action.model;
+        saveSettings();
+        updateAiState();
+        sendToAgent(m.action.text);
+      };
+      log.appendChild(b);
+    }
   }
   log.scrollTop = log.scrollHeight;
 }
@@ -910,10 +1077,14 @@ let agentBusy = false;
 async function sendToAgent(text) {
   if (agentBusy) return;
   saveSettings();
-  if (!S.ai.key) { toast('Add an API key in the AI panel'); return; }
+  if (!S.ai.key) { toast('Add an API key in Settings'); openSettings(); return; }
   agentBusy = true;
   $('btnSend').disabled = true;
-  chatPush('user', text);
+  const shot = S.ai.pending;
+  S.ai.pending = null;
+  showAttach();
+  const words = String(text || '').trim() || (shot ? 'Is photo se model banao' : '');
+  chatPush('user', words, null, shot ? { img: shot.dataUrl, images: [{ mime: shot.mime, data: shot.data }] } : null);
   $('aiInput').value = '';
   busy(true, 'AI is thinking…');
   let attempt = 0;
@@ -926,7 +1097,7 @@ async function sendToAgent(text) {
         model: $('aiModel').value.trim(),
         base: $('aiBase').value.trim(),
         system: systemPrompt(),
-        messages: S.ai.messages.map((m) => ({ role: m.role === 'assistant' ? 'assistant' : 'user', content: m.content }))
+        messages: S.ai.messages.map((m) => ({ role: m.role === 'assistant' ? 'assistant' : 'user', content: m.content, images: m.images }))
       });
       if (res.retiredFrom) {
         S.ai.model = res.model;
@@ -965,7 +1136,31 @@ async function sendToAgent(text) {
     }
     if (attempt >= 3 && lastErr) toast('AI could not produce a valid model');
   } catch (err) {
-    chatPush('system', 'Error: ' + err.message);
+    if (err && err.code === 'BUSY') {
+      chatPush('system', `"${err.model || $('aiModel').value.trim()}" abhi busy hai (server 503). Thodi der baad dobara try karo — ya neeche button se turant retry.`, { kind: 'retry-model', model: err.model || $('aiModel').value.trim(), text: words });
+      toast('Model busy hai', 2600);
+    } else if (err && err.code === 'VISION') {
+      const badModel = err.model || $('aiModel').value.trim();
+      const alt = nextWorkingModel(badModel);
+      chatPush('system', alt
+        ? `"${badModel}" photo nahi dekh sakta — sirf text samajhta hai. "${alt}" photo dekh sakta hai. Neeche button dabao, wahi photo dobara chali jayegi.`
+        : `"${badModel}" photo nahi dekh sakta. Settings se koi Gemini model chuno, wahi photo samajh sakta hai.`,
+        alt ? { kind: 'retry-model', model: alt, text: words } : null);
+      toast('Photo ke liye dusra model chahiye', 3000);
+    } else if (err && err.code === 'MODALITY') {
+      const badModel = err.model || $('aiModel').value.trim();
+      if (badModel && !S.ai.bad.includes(badModel)) S.ai.bad.push(badModel);
+      saveSettings();
+      const alt = nextWorkingModel(badModel);
+      if (alt) {
+        chatPush('system', `"${badModel}" sirf audio deta hai, text nahi — isliye 400 error aaya. "${alt}" text bana sakta hai. Neeche button dabao, model switch hoke wahi request dobara chali jayegi.`, { kind: 'retry-model', model: alt, text: words });
+      } else {
+        chatPush('system', `"${badModel}" text output nahi deta. Settings me "Choose model" se koi dusra model chuno — list me ab sirf text wale models dikhte hain.`);
+      }
+      toast('Model badalna padega', 3000);
+    } else {
+      chatPush('system', 'Error: ' + err.message);
+    }
   } finally {
     agentBusy = false;
     $('btnSend').disabled = false;
@@ -1348,7 +1543,10 @@ function wireUI() {
   $('btnGrid').onclick = (e) => {
     const on = !e.currentTarget.classList.contains('on');
     e.currentTarget.classList.toggle('on', on);
+    S.prefs.grid = on;
+    savePrefs();
     S.viewer.setGrid(on);
+    applyPrefs();
   };
   $('btnWire').onclick = (e) => {
     const on = !e.currentTarget.classList.contains('on');
@@ -1386,10 +1584,62 @@ function wireUI() {
     toast('Type the model id in the Model field');
   };
   $('btnClearChat').onclick = () => { S.ai.messages = []; renderChat(); toast('Chat cleared'); };
+
+  /* settings panel */
+  $('btnSettings').onclick = openSettings;
+  $('btnSettingsFiles').onclick = openSettings;
+  $('btnOpenSettingsAi').onclick = openSettings;
+  $('settingsClose').onclick = closeSettings;
+  $('settingsModal').onclick = (e) => { if (e.target === $('settingsModal')) closeSettings(); };
+  $('btnGridToggle').onclick = () => {
+    S.prefs.grid = !S.prefs.grid;
+    savePrefs();
+    applyPrefs();
+    if (S.viewer) S.viewer.setGrid(S.prefs.grid);
+  };
+  $('gridSize').onchange = (e) => {
+    S.prefs.gridSize = Number(e.target.value) || 10;
+    savePrefs();
+    applyPrefs();
+    if (S.viewer) S.viewer.setGridSpacing(S.prefs.gridSize);
+    toast(`Grid: ${S.prefs.gridSize} mm`);
+  };
+  for (const b of document.querySelectorAll('#unitSeg button')) {
+    b.onclick = () => { S.prefs.units = b.dataset.unit; savePrefs(); applyPrefs(); renderAll(); toast(`Units: ${unit().label}`); };
+  }
+  for (const b of document.querySelectorAll('#fmtSeg button')) {
+    b.onclick = () => { S.prefs.exportFmt = b.dataset.fmt; savePrefs(); applyPrefs(); toast(`Default export: ${b.dataset.fmt.toUpperCase()}`); };
+  }
+  for (const b of document.querySelectorAll('#themeSeg button')) {
+    b.onclick = () => { S.prefs.theme = b.dataset.theme; savePrefs(); applyPrefs(); };
+  }
+  $('btnClearData').onclick = () => askConfirm('Sab data mita dein?', 'Projects, chat, API key aur settings sab delete ho jayenge. Ye wapas nahi aayega.', () => {
+    try { localStorage.clear(); } catch (_) {}
+    toast('Sab data mit gaya');
+    setTimeout(() => location.reload(), 700);
+  });
+  $('btnTestModel').onclick = async () => {
+    const mdl = $('aiModel').value.trim() || PROVIDERS[$('aiProvider').value].model;
+    toast(`Testing ${mdl}…`, 2200);
+    try {
+      const r = await chatComplete({ provider: $('aiProvider').value, key: $('aiKey').value.trim(), model: mdl, base: $('aiBase').value.trim(), system: 'Reply with the single word OK.', messages: [{ role: 'user', content: 'ping' }] });
+      toast(`Chal raha hai: ${r.model}`, 3000);
+    } catch (e) {
+      toast(String(e.message || e).slice(0, 140), 5000);
+    }
+  };
+  $('btnExportDefault').onclick = () => exportAs(S.prefs.exportFmt);
+
+  /* photo in chat */
+  $('btnPhoto').onclick = () => $('aiPhotoInput').click();
+  $('btnCamera').onclick = () => $('aiCameraInput').click();
+  $('aiPhotoInput').onchange = (e) => { takePhoto(e.target.files[0]); e.target.value = ''; };
+  $('aiCameraInput').onchange = (e) => { takePhoto(e.target.files[0]); e.target.value = ''; };
+  $('attachRemove').onclick = () => { S.ai.pending = null; showAttach(); };
   $('aiBase').oninput = saveSettings;
   $('btnSend').onclick = () => {
     const v = $('aiInput').value.trim();
-    if (v) sendToAgent(v);
+    if (v || S.ai.pending) sendToAgent(v);
   };
   $('aiInput').addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); $('btnSend').click(); }
@@ -1453,14 +1703,18 @@ function wireUI() {
 /* ---------------- boot ---------------- */
 async function boot() {
   wireUI();
+  loadPrefs();
   loadSettings();
+  applyPrefs();
   refreshMcp();
   loadSync();
   startSync();
   renderBoolSliders();
   updateUndoButtons();
   S.viewer = new Viewer($('gl'));
-  $('btnGrid').classList.add('on');
+  S.viewer.gridSpacing = Number(S.prefs.gridSize) || 10;
+  S.viewer.setGrid(S.prefs.grid);
+  applyPrefs();
   $('statsChip').textContent = 'loading engine…';
   try {
     S.engine = await new Engine().init();
