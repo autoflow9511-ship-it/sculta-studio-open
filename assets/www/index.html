@@ -28,8 +28,11 @@
       <button class="iconbtn" id="btnRedo" aria-label="Redo" title="Redo">
         <svg viewBox="0 0 24 24"><path d="m15 7 5 5-5 5M20 12H10a5 5 0 0 0 0 10h1" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
       </button>
-      <button class="iconbtn accent" id="btnStudio" aria-label="Studio render" title="Studio render">
+      <button class="iconbtn" id="btnStudio" aria-label="Studio render" title="Studio render">
         <svg viewBox="0 0 24 24"><path d="M4 7h3l2-2h6l2 2h3v12H4z" fill="none" stroke="currentColor" stroke-width="1.7"/><circle cx="12" cy="13" r="3.4" fill="none" stroke="currentColor" stroke-width="1.7"/></svg>
+      </button>
+      <button class="iconbtn" id="btnSettings" aria-label="Settings" title="Settings">
+        <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M12 3.2v2.2M12 18.6v2.2M4.2 12h2.2M17.6 12h2.2M6.5 6.5l1.6 1.6M15.9 15.9l1.6 1.6M17.5 6.5l-1.6 1.6M8.1 15.9l-1.6 1.6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
       </button>
     </div>
   </header>
@@ -187,28 +190,26 @@
     <div class="panel" id="panel-ai">
       <div class="block">
         <div class="blockhead"><h2>AI model</h2><span class="hint" id="aiState">not connected</span></div>
-        <div class="fieldrow">
-          <label>Provider</label>
-          <select id="aiProvider">
-            <option value="gemini">Google Gemini (free key)</option>
-            <option value="openrouter">OpenRouter (free models)</option>
-            <option value="custom">Custom (OpenAI-compatible)</option>
-          </select>
-        </div>
-        <div class="fieldrow"><label>API key</label><input id="aiKey" type="password" placeholder="paste your key" autocomplete="off"></div>
-        <div class="fieldrow"><label>Model</label><input id="aiModel" type="text" list="geminiModels" placeholder="gemini-flash-lite-latest" autocomplete="off"></div>
-        <datalist id="geminiModels"></datalist>
-        <div class="row2"><button class="pillbtn" id="btnFetchModels">Choose model</button><button class="pillbtn ghost" id="btnClearChat">Clear chat</button></div>
-        <p class="note" id="modelHint">Tap Choose model to list what your key can actually use.</p>
-        <div class="fieldrow" id="baseRow" hidden><label>Base URL</label><input id="aiBase" type="text" placeholder="https://openrouter.ai/api/v1"></div>
-        <p class="note" id="aiNote">Free key: aistudio.google.com → Get API key. The key stays on this phone.</p>
+        <div class="row2"><button class="pillbtn" id="btnOpenSettingsAi">Settings</button><button class="pillbtn ghost" id="btnClearChat">Clear chat</button></div>
+        <p class="note" id="modelHint">Provider, API key aur model ab Settings me hain. Wahan se "Choose model" dabao — list me sirf text wale models aate hain.</p>
       </div>
       <div class="block grow">
         <div class="chatlog" id="chatLog"></div>
+        <div class="attachrow" id="attachRow" hidden>
+          <img id="attachThumb" alt="photo to send">
+          <span id="attachName">photo</span>
+          <button class="attachx" id="attachRemove" aria-label="Remove photo">✕</button>
+        </div>
         <div class="chatinput">
           <textarea id="aiInput" rows="2" placeholder="e.g. Make a phone stand with a rounded base"></textarea>
           <button class="sendbtn" id="btnSend">Send</button>
         </div>
+        <div class="row2 attachbtns">
+          <button class="pillbtn ghost" id="btnPhoto">Photo bhejo</button>
+          <button class="pillbtn ghost" id="btnCamera">Camera se photo</button>
+        </div>
+        <input type="file" id="aiPhotoInput" accept="image/*" hidden>
+        <input type="file" id="aiCameraInput" accept="image/*" capture="environment" hidden>
         <div class="chips wrap" id="aiPrompts"></div>
       </div>
     </div>
@@ -233,6 +234,7 @@
       </div>
       <div class="block">
         <div class="blockhead"><h2>Export</h2><span class="hint">saved to Downloads</span></div>
+        <button class="pillbtn wide" id="btnExportDefault">Export as GLB</button>
         <div class="grid3" id="exportGrid">
           <button class="opbtn" data-export="glb">GLB</button>
           <button class="opbtn" data-export="stl">STL</button>
@@ -248,6 +250,10 @@
         <div class="blockhead"><h2>Projects on this phone</h2></div>
         <div class="row2"><button class="pillbtn" id="btnSaveProject">Save project</button><button class="pillbtn ghost" id="btnLoadProject">Load last</button></div>
         <div class="partlist" id="projectList"></div>
+      </div>
+      <div class="block">
+        <div class="blockhead"><h2>App</h2><span class="hint">units, grid, theme</span></div>
+        <button class="pillbtn wide ghost" id="btnSettingsFiles">Settings</button>
       </div>
       <div class="block">
         <div class="blockhead"><h2>Sync with Instinct</h2><span class="hint" id="syncState">not set up</span></div>
@@ -292,6 +298,77 @@
 </div>
 
 <div class="toast" id="toast" hidden></div>
+
+<div class="modal" id="settingsModal" hidden>
+  <div class="modalcard settingscard">
+    <div class="modalhead"><h2>Settings</h2><button class="iconbtn" id="settingsClose" aria-label="Close">✕</button></div>
+
+    <div class="setblock">
+      <h3>AI model</h3>
+      <div class="fieldrow">
+        <label>Provider</label>
+        <select id="aiProvider">
+          <option value="gemini">Google Gemini (free key)</option>
+          <option value="openrouter">OpenRouter (free models)</option>
+          <option value="custom">Custom (OpenAI-compatible)</option>
+        </select>
+      </div>
+      <div class="fieldrow"><label>API key</label><input id="aiKey" type="password" placeholder="paste your key" autocomplete="off"></div>
+      <div class="fieldrow"><label>Model</label><input id="aiModel" type="text" list="geminiModels" placeholder="gemini-flash-lite-latest" autocomplete="off"></div>
+      <datalist id="geminiModels"></datalist>
+      <div class="row2"><button class="pillbtn" id="btnFetchModels">Choose model</button><button class="pillbtn ghost" id="btnTestModel">Test</button></div>
+      <p class="note" id="modelHint">Tap Choose model to list what your key can actually use.</p>
+      <div class="fieldrow" id="baseRow" hidden><label>Base URL</label><input id="aiBase" type="text" placeholder="https://openrouter.ai/api/v1"></div>
+      <p class="note" id="aiNote">Free key: aistudio.google.com → Get API key. The key stays on this phone.</p>
+    </div>
+
+    <div class="setblock">
+      <h3>Units</h3>
+      <div class="seg" id="unitSeg">
+        <button data-unit="mm" class="on">mm</button><button data-unit="cm">cm</button><button data-unit="in">inch</button>
+      </div>
+      <p class="note">Engine always works in millimetres; this changes what the app shows you.</p>
+    </div>
+
+    <div class="setblock">
+      <h3>Grid</h3>
+      <div class="row2"><button class="pillbtn" id="btnGridToggle">Grid: on</button>
+        <select id="gridSize"><option value="10">1 cm cells</option><option value="25">2.5 cm</option><option value="50">5 cm</option><option value="100">10 cm</option></select>
+      </div>
+    </div>
+
+    <div class="setblock">
+      <h3>Default export</h3>
+      <div class="seg" id="fmtSeg">
+        <button data-fmt="glb" class="on">GLB</button><button data-fmt="stl">STL</button><button data-fmt="obj">OBJ</button><button data-fmt="step">STEP</button><button data-fmt="3mf">3MF</button>
+      </div>
+      <p class="note">Files tab ke upar ek button isi format me export karega.</p>
+    </div>
+
+    <div class="setblock">
+      <h3>Theme</h3>
+      <div class="seg" id="themeSeg">
+        <button data-theme="dark" class="on">Dark</button><button data-theme="light">Light</button>
+      </div>
+    </div>
+
+    <div class="setblock">
+      <h3>This phone</h3>
+      <button class="pillbtn danger wide" id="btnClearData">Clear local data</button>
+      <p class="note">Projects, chat, key aur settings sab mit jayenge. Ye wapas nahi aayega.</p>
+    </div>
+
+    <p class="note" id="verLine">Sculta Studio 1.5.1</p>
+  </div>
+</div>
+
+<div class="modal" id="confirmModal" hidden>
+  <div class="modalcard">
+    <div class="modalhead"><h2 id="confirmTitle">Sure?</h2></div>
+    <p class="note" id="confirmBody">This cannot be undone.</p>
+    <div class="row2"><button class="pillbtn danger" id="confirmYes">Haan, kar do</button><button class="pillbtn ghost" id="confirmNo">Cancel</button></div>
+  </div>
+</div>
 
 <script type="module" src="./js/app.js"></script>
 </body>
