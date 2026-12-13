@@ -49,10 +49,13 @@ A gear in the header (and a Settings button in the Files tab) opens the settings
 API key, model and the model picker, units (mm/cm/inch, display only), grid on/off and cell size,
 default export format, dark/light theme, and Clear local data behind a confirm dialog.
 
-The AI tab takes a photo: **Photo bhejo** (gallery) or **Camera se photo**. The picture is scaled to
-1024 px on the phone, shown as a thumbnail in the message bubble, and sent inline with the request
-(Gemini `inline_data`, OpenAI-compatible `image_url`). Nothing is uploaded anywhere except the model
-call itself.
+The AI tab keeps the chat clean: one round **+** button beside the input opens a sheet with **Photo**
+(gallery), **Camera**, and **Model** (opens the picker). The picture is scaled to 1024 px on the phone,
+shown as a thumbnail in the message bubble, and sent inline with the request (Gemini `inline_data`,
+OpenAI-compatible `image_url`). Nothing is uploaded anywhere except the model call itself.
+
+The model in use is shown as a chip at the top of the chat; tapping it opens the model picker directly.
+The interface is English only.
 
 The model picker only lists models that can return text, because that is what this app needs. Gemini's
 model list does not report output modality, so ids for audio/TTS, image, music, embedding and the

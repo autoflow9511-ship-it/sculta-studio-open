@@ -150,7 +150,7 @@ Upar header me **gear** (⚙) dabao, ya **Files** tab me **Settings** button. Wa
 - **Clear local data**: projects, chat, key aur settings sab mit jaate hain — confirm ke baad.
 
 ### 6.6 Photo se model banao (naya)
-AI tab me **Photo bhejo** (gallery) ya **Camera se photo** dabao. Photo chhoti karke (1024 px)
+AI tab me input ke bagal wala gol **+** button dabao → **Photo** (gallery) ya **Camera**. Photo chhoti karke (1024 px)
 message ke saath model ko jaati hai — photo sirf tumhare phone aur us model ke beech rehti hai.
 Likh do: "Is photo jaisa object banao" → **Send**. Photo bubble me thumbnail ke roop me dikhti hai,
 ✕ se hata sakte ho.
@@ -163,7 +163,7 @@ ek tap me offer karti hai — raw error nahi aata.
 - AI Sculta code likhta hai, app usko chalata hai, model screen par aa jaata hai.
 - Agar engine error deta hai, app wahi error AI ko wapas bhejti hai aur AI sudhaar ke dobara try karta hai
   (3 try tak).
-- Neeche ready prompts bhi hain: Phone stand, Rounded box, Hex nut, Small vase, Robot head.
+- Model badalna ho to chat ke upar model chip (jaise `gemini-flash-lite-latest`) dabao, list khul jayegi.
 
 ---
 
