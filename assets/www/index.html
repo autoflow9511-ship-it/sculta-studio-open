@@ -336,8 +336,9 @@
         </select>
       </div>
       <div class="fieldrow"><label>API key</label><input id="aiKey" type="password" placeholder="paste your key" autocomplete="off"></div>
-      <div class="fieldrow"><label>Model</label><input id="aiModel" type="text" list="geminiModels" placeholder="gemini-flash-lite-latest" autocomplete="off"></div>
-      <datalist id="geminiModels"></datalist>
+      <div class="fieldrow"><label>Model</label></div>
+      <input id="aiModel" type="hidden">
+      <button class="modelpick" id="aiModelBtn" aria-label="Choose model"><span id="aiModelText">no model yet</span><span class="chiparrow">change</span></button>
       <div class="row2"><button class="pillbtn" id="btnFetchModels">Choose model</button><button class="pillbtn ghost" id="btnTestModel">Test</button></div>
       <p class="note" id="modelHint">Tap Choose model to list what your key can actually use.</p>
       <div class="fieldrow" id="baseRow" hidden><label>Base URL</label><input id="aiBase" type="text" placeholder="https://openrouter.ai/api/v1"></div>
@@ -361,10 +362,11 @@
 
     <div class="setblock">
       <h3>Default export</h3>
-      <div class="seg" id="fmtSeg">
+      <div class="seg seg5" id="fmtSeg">
         <button data-fmt="glb" class="on">GLB</button><button data-fmt="stl">STL</button><button data-fmt="obj">OBJ</button><button data-fmt="step">STEP</button><button data-fmt="3mf">3MF</button>
       </div>
       <p class="note">The button at the top of the Files tab exports in this format.</p>
+      <p class="note" id="setStatus"></p>
     </div>
 
     <div class="setblock">
